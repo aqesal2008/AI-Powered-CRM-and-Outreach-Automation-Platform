@@ -1,9 +1,11 @@
 
+
 """
 HackerEarth Challenges Scraper (BE-78).
 Extracts public hiring challenges and hackathon details.
 """
 
+import re
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
@@ -11,8 +13,9 @@ from urllib.parse import urljoin
 from automation.scrapers.base import BaseScraper
 
 
-
 class HackerEarthScraper(BaseScraper):
+
+    BASE_URL = "https://www.hackerearth.com"
 
     def fetch(self, url: str) -> str:
         """Fetch the HackerEarth webpage."""
@@ -27,86 +30,125 @@ class HackerEarthScraper(BaseScraper):
         return response.text
 
     def parse(self, content: str) -> list:
-        """Extract challenge details from HTML."""
+        """Extract hiring challenges and hackathons from HTML."""
 
         soup = BeautifulSoup(content, "html.parser")
-        challenges = []
 
+        challenges = []
+        seen_urls = set()
+
+        # Find known challenge card containers
         cards = soup.select(
-            ".challenge-card, .challenge-card-wrapper, "
-            ".challenge-list-item, article"
+            ".challenge-card, "
+            ".challenge-card-wrapper, "
+            ".challenge-list-item"
         )
 
         for card in cards:
 
+            # Extract challenge title
             title_element = card.select_one(
-                ".challenge-title, h2, h3"
+                ".challenge-title, "
+                "h2.challenge-title, "
+                "h3.challenge-title"
             )
 
             if not title_element:
                 continue
 
-            title = title_element.get_text(strip=True)
+            title = title_element.get_text(" ", strip=True)
 
-            link_element = card.select_one("a[href]")
+            # Extract challenge URL
+            link_element = card.select_one(
+                "a.challenge-title[href], "
+                "a.challenge-link[href], "
+                "a[href]"
+            )
 
             source_url = ""
+
             if link_element:
-                source_url = urljoin(
-                    self.base_url,
-                    link_element.get("href", "")
-                )
+                href = link_element.get("href", "").strip()
 
+                if href:
+                    source_url = urljoin(self.BASE_URL, href)
+
+            # Prevent duplicate challenges
+            if source_url and source_url in seen_urls:
+                continue
+
+            if source_url:
+                seen_urls.add(source_url)
+
+            # Extract organization name
             organization = card.select_one(
-                ".organization-name, .company-name, .organizer"
+                ".organization-name, "
+                ".company-name, "
+                ".organizer"
             )
 
+            # Extract description
             description = card.select_one(
-                ".challenge-description, .description, p"
+                ".challenge-description, "
+                ".event-description"
             )
 
+            # Extract event location
             location = card.select_one(
-                ".location, .event-location"
+                ".event-location, "
+                ".location"
             )
 
+            # Extract start date
             start_date = card.select_one(
-                ".start-date, [data-start-date], time"
+                ".start-date, "
+                "[data-start-date]"
             )
 
+            # Extract end date
             end_date = card.select_one(
-                ".end-date, [data-end-date]"
+                ".end-date, "
+                "[data-end-date]"
             )
 
+            # Store extracted challenge details
             challenges.append({
                 "organization_name": (
-                    organization.get_text(strip=True)
+                    organization.get_text(" ", strip=True)
                     if organization else ""
                 ),
+
                 "title": title,
+
                 "description": (
-                    description.get_text(strip=True)
+                    " ".join(
+                        description.get_text(" ", strip=True).split()
+                    )
                     if description else ""
                 ),
+
                 "event_location": (
-                    location.get_text(strip=True)
+                    location.get_text(" ", strip=True)
                     if location else ""
                 ),
+
                 "event_start_date": (
                     start_date.get("datetime")
                     or start_date.get("data-start-date")
-                    or start_date.get_text(strip=True)
+                    or start_date.get_text(" ", strip=True)
                     if start_date else ""
                 ),
+
                 "event_end_date": (
                     end_date.get("datetime")
                     or end_date.get("data-end-date")
-                    or end_date.get_text(strip=True)
+                    or end_date.get_text(" ", strip=True)
                     if end_date else ""
                 ),
+
                 "source_url": source_url,
                 "source_name": "hackerearth"
             })
 
         return challenges
 
-        
